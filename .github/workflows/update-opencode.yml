@@ -127,5 +127,9 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add Containerfile
-          git commit -m "chore: OpenCode ${LATEST}"
-          git push
+          if git diff --cached --quiet; then
+            echo "El ARG ya estaba en ${LATEST}: nada que commitear."
+          else
+            git commit -m "chore: OpenCode ${LATEST}"
+            git push
+          fi
