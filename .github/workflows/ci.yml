@@ -32,6 +32,9 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
+      - name: Construir también el proxy (su base Debian la vigila Renovate)
+        run: docker build -t opencode-egress-proxy:ci -f proxy/Containerfile proxy/
+
       - name: Probar versiones dentro de la imagen
         run: |
           set -euo pipefail

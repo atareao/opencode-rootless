@@ -1,0 +1,90 @@
+name: Publicar imagen
+
+# Cuando un cambio de toolchain (Renovate) o del proxy llega a main, la
+# imagen publicada tiene que ponerse al día: se construye, se prueba igual
+# que en CI y solo entonces se publica en GHCR (latest + versión de
+# OpenCode). Si las pruebas fallan, no se publica nada.
+#
+# Sin bucles: el commit del cron diario de OpenCode lo hace
+# github-actions[bot] DESPUÉS de haber publicado ya esa misma imagen, así
+# que aquí se salta. Además, los push hechos con GITHUB_TOKEN no disparan
+# workflows nuevos en GitHub. Si algún día ese commit llegara por otra vía,
+# republicar sería idempotente: mismas etiquetas, misma versión.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - Containerfile
+      - proxy/**
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write # publicar en GHCR
+
+concurrency:
+  group: publish-image-main
+  cancel-in-progress: false
+
+env:
+  IMAGE: ghcr.io/atareao/opencode-rootless
+
+jobs:
+  publish:
+    # El cron diario ya publicó antes de commitear su ARG: no repetir.
+    if: github.actor != 'github-actions[bot]'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Construir la imagen (solo amd64, sin publicar todavía)
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: ./Containerfile
+          platforms: linux/amd64
+          load: true
+          push: false
+          tags: opencode-rootless:candidate
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Construir también el proxy (su base Debian la vigila Renovate)
+        run: docker build -t opencode-egress-proxy:candidate -f proxy/Containerfile proxy/
+
+      - name: Probar versiones dentro de la imagen
+        id: test
+        run: |
+          set -euo pipefail
+          expected_opencode="$(sed -n 's/^ARG OPENCODE_VERSION=//p' Containerfile)"
+          echo "OpenCode esperado: ${expected_opencode}"
+          echo "opencode_version=${expected_opencode}" >> "${GITHUB_OUTPUT}"
+          docker run --rm --entrypoint opencode opencode-rootless:candidate --version | tee /tmp/opencode-version
+          grep -F "${expected_opencode}" /tmp/opencode-version
+          docker run --rm --entrypoint cargo opencode-rootless:candidate --version
+          docker run --rm --entrypoint rustc opencode-rootless:candidate --version
+          docker run --rm --entrypoint node opencode-rootless:candidate --version
+          docker run --rm --entrypoint pnpm opencode-rootless:candidate --version
+          docker run --rm --entrypoint git opencode-rootless:candidate --version
+          # El proceso no corre como root.
+          test "$(docker run --rm --entrypoint id opencode-rootless:candidate -u)" != "0"
+
+      - name: Entrar en GHCR
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Publicar (etiqueta de versión y latest)
+        env:
+          OPENCODE_VERSION: ${{ steps.test.outputs.opencode_version }}
+        run: |
+          set -euo pipefail
+          docker tag opencode-rootless:candidate "${IMAGE}:${OPENCODE_VERSION}"
+          docker tag opencode-rootless:candidate "${IMAGE}:latest"
+          docker push "${IMAGE}:${OPENCODE_VERSION}"
+          docker push "${IMAGE}:latest"
