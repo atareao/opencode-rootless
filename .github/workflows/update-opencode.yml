@@ -1,0 +1,131 @@
+name: Actualizar OpenCode y publicar
+
+# OpenCode se actualiza muy a menudo. Cada día se comprueba si hay una
+# release 2.x nueva; si la hay, se actualiza el ARG del Containerfile, se
+# construye y se prueba la imagen, y SOLO si las pruebas pasan se publica
+# en GHCR (etiqueta de versión + latest) y se commitea el cambio de ARG.
+# Si algo falla, no se publica nada y latest sigue apuntando a la última
+# imagen buena: falla cerrado.
+
+on:
+  schedule:
+    - cron: "17 5 * * *" # diario, 05:17 UTC
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "Publicar aunque la versión no haya cambiado (primera publicación)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write # commitear el nuevo ARG tras publicar
+  packages: write # publicar en GHCR
+
+concurrency:
+  group: update-opencode
+  cancel-in-progress: false
+
+env:
+  IMAGE: ghcr.io/atareao/opencode-rootless
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Comprobar la última release 2.x de OpenCode
+        id: check
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          FORCE: ${{ inputs.force || false }}
+        run: |
+          set -euo pipefail
+          current="$(sed -n 's/^ARG OPENCODE_VERSION=//p' Containerfile)"
+          latest="$(gh api 'repos/anomalyco/opencode/releases?per_page=30' \
+            --jq '[.[] | select(.draft == false and .prerelease == false)
+                   | .tag_name | select(test("^v2\\.[0-9]+\\.[0-9]+$"))]
+                  | first | ltrimstr("v")')"
+          test -n "${latest}"
+          echo "Actual: ${current}  Última 2.x: ${latest}"
+          echo "current=${current}" >> "${GITHUB_OUTPUT}"
+          echo "latest=${latest}" >> "${GITHUB_OUTPUT}"
+          if [ "${latest}" = "${current}" ] && [ "${FORCE}" != "true" ]; then
+            echo "changed=false" >> "${GITHUB_OUTPUT}"
+            echo "Sin novedad: nada que publicar."
+          else
+            echo "changed=true" >> "${GITHUB_OUTPUT}"
+          fi
+
+      - name: Actualizar el ARG en el Containerfile
+        if: steps.check.outputs.changed == 'true'
+        env:
+          LATEST: ${{ steps.check.outputs.latest }}
+        run: |
+          set -euo pipefail
+          sed -i "s/^ARG OPENCODE_VERSION=.*/ARG OPENCODE_VERSION=${LATEST}/" Containerfile
+          grep '^ARG OPENCODE_VERSION=' Containerfile
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        if: steps.check.outputs.changed == 'true'
+
+      - name: Construir la imagen nueva (sin publicar todavía)
+        if: steps.check.outputs.changed == 'true'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: ./Containerfile
+          platforms: linux/amd64
+          load: true
+          push: false
+          tags: opencode-rootless:candidate
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Probar la imagen candidata
+        if: steps.check.outputs.changed == 'true'
+        env:
+          LATEST: ${{ steps.check.outputs.latest }}
+        run: |
+          set -euo pipefail
+          docker run --rm --entrypoint opencode opencode-rootless:candidate --version | tee /tmp/opencode-version
+          grep -F "${LATEST}" /tmp/opencode-version
+          docker run --rm --entrypoint cargo opencode-rootless:candidate --version
+          docker run --rm --entrypoint node opencode-rootless:candidate --version
+          docker run --rm --entrypoint pnpm opencode-rootless:candidate --version
+          test "$(docker run --rm --entrypoint id opencode-rootless:candidate -u)" != "0"
+
+      - name: Entrar en GHCR
+        if: steps.check.outputs.changed == 'true'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Publicar (etiqueta de versión y latest)
+        if: steps.check.outputs.changed == 'true'
+        env:
+          LATEST: ${{ steps.check.outputs.latest }}
+        run: |
+          set -euo pipefail
+          docker tag opencode-rootless:candidate "${IMAGE}:${LATEST}"
+          docker tag opencode-rootless:candidate "${IMAGE}:latest"
+          docker push "${IMAGE}:${LATEST}"
+          docker push "${IMAGE}:latest"
+
+      # El commit va después de publicar: si la publicación falla, el repo
+      # sigue en la versión anterior y mañana se reintenta solo. Si este
+      # commit fallara tras publicar, la imagen ya está fuera y el ARG se
+      # corrige en la siguiente pasada (reconstruye y republica lo mismo).
+      - name: Commitear el nuevo ARG
+        if: steps.check.outputs.changed == 'true'
+        env:
+          LATEST: ${{ steps.check.outputs.latest }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Containerfile
+          git commit -m "chore: OpenCode ${LATEST}"
+          git push
