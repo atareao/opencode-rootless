@@ -43,6 +43,28 @@ Esto arranca la TUI de OpenCode con solo tu carpeta de trabajo montada.
 Sin red especial: el contenedor sale a internet como cualquier otro. Para
 la habitación cerrada de verdad, sigue leyendo.
 
+## ¿Y las skills que voy añadiendo?
+
+Las skills **no viven en la imagen**: la imagen es genérica y desechable,
+se reconstruye con cada versión nueva de OpenCode, y todo lo que estuviera
+cocinado dentro se perdería en la siguiente actualización. Viven fuera, en
+dos sitios según de quién sean:
+
+- **Tus skills personales**, en el volumen de configuración
+  (`opencode-config`, montado en `/home/dev/.config/opencode`). Añades una
+  skill hoy, mañana la imagen se actualiza y el contenedor se recrea, y tus
+  skills siguen ahí, intactas. El volumen es tuyo; la imagen, no.
+- **Las skills de un proyecto**, en el propio repositorio del proyecto, en
+  `.opencode/skills/`. Viajan con el código, quien clone el repo las recibe,
+  y nacen cuando el proyecto las necesita. Es lo que hace la serie
+  «Programar sin escribir código» con Sereno: cada skill aparece en su
+  episodio, con su etiqueta.
+
+Lo que no hay que hacer es montar tu `~/.config/opencode` real del host:
+entrarían tu historial, tus claves y tus cosas personales, y la habitación
+dejaría de estar cerrada. Y tampoco cocinar skills en la imagen pública:
+es para cualquiera, y cada cambio de skill obligaría a reconstruirla.
+
 ## La habitación cerrada: puertas, no encierro
 
 El diseño no es «sin red», es **puertas firmadas y nada más**:
