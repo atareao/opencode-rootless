@@ -6,7 +6,8 @@ sin darle las llaves de casa: manos sí, llaves no.
 
 La imagen es pública, solo amd64, y se actualiza sola: un workflow diario
 comprueba si hay una versión nueva de OpenCode, construye la imagen, la
-prueba y solo si pasa la publica en GHCR. Si algo falla, no se publica nada.
+prueba y solo si pasa la publica en GHCR. Rust, Node y pnpm los vigila
+Renovate con la misma idea. Si algo falla, no se publica nada.
 
 ```
 ghcr.io/atareao/opencode-rootless:latest    # siempre la última buena
@@ -126,20 +127,55 @@ mismo contenedor: `podman exec -it opencode opencode`.
   El proxy no puede distinguir «descargar un crate» de «exfiltrar datos a
   ese mismo dominio».
 
+## Actualizaciones: quién vigila qué
+
+Nada de subir versiones a mano ni de quedarse con un toolchain de museo:
+
+- **OpenCode**: un workflow diario comprueba si hay release 2.x nueva,
+  construye la imagen, la prueba y solo si pasa la publica en GHCR con la
+  etiqueta de esa versión y `latest`. OpenCode queda fuera de Renovate a
+  propósito, para no duplicar ese circuito.
+- **Rust, Node y pnpm**: los vigila [Renovate](renovate.json) una vez por
+  semana. Cada actualización abre su propio PR y el CI construye y prueba
+  la imagen dentro del PR. La política es simple: **parches y menores se
+  fusionan solos si el CI pasa; los saltos mayores esperan revisión
+  manual**. Al fusionarse un cambio del `Containerfile` o del proxy, un
+  workflow reconstruye, prueba y republica la imagen.
+- **Acciones de GitHub**: también vigiladas por Renovate, siempre fijadas
+  por SHA con el comentario de versión al día.
+- **Base Debian del proxy**: sigue en `bookworm-slim`, con el digest
+  fijado y actualizado por Renovate. Saltar de versión de Debian es
+  decisión manual, no del bot.
+
 ## Fijar la versión (grabaciones, episodios, reproducibilidad)
 
 `latest` se mueve cada vez que OpenCode publica y la imagen pasa las
-pruebas. Si necesitas que el entorno no cambie —por ejemplo, grabar una
-serie de episodios y que la audiencia use exactamente lo mismo—, fija la
-etiqueta de versión y quita la autoactualización:
+pruebas. Ojo con las etiquetas de versión: `2.6.6` significa «OpenCode
+2.6.6 dentro», pero si Rust, Node o pnpm se actualizan sin que OpenCode
+cambie, esa misma etiqueta se republica con el toolchain nuevo. La
+etiqueta fija el agente, no la foto completa.
+
+Si necesitas que el entorno no cambie de verdad —por ejemplo, grabar una
+serie de episodios y que la audiencia use exactamente lo mismo—, fija el
+**digest** de la imagen, que sí es inmutable. Se obtiene así:
+
+```bash
+podman pull ghcr.io/atareao/opencode-rootless:2.6.6
+podman image inspect ghcr.io/atareao/opencode-rootless:2.6.6 \
+  --format '{{.Digest}}'
+# sha256:...
+```
+
+Y se usa tal cual, sin autoactualización:
 
 ```ini
-Image=ghcr.io/atareao/opencode-rootless:2.6.6
+Image=ghcr.io/atareao/opencode-rootless@sha256:...
 # sin AutoUpdate=registry
 ```
 
-Cada etiqueta `X.Y.Z` es la imagen con esa versión exacta de OpenCode
-dentro. Nadie está obligado a usar este contenedor para seguir nada: es
+Con el digest, quien descargue la imagen obtiene bit a bit la misma que
+grabaste, aunque `latest` y la etiqueta de versión hayan seguido su
+camino. Nadie está obligado a usar este contenedor para seguir nada: es
 una habitación ofrecida, no un requisito.
 
 ## Seguridad y límites

@@ -11,7 +11,8 @@
 #
 # El workflow diario (.github/workflows/update-opencode.yml) actualiza
 # OPENCODE_VERSION cuando sale una release nueva, prueba la imagen y solo
-# entonces publica. Rust/Node/pnpm se suben a mano, con calma.
+# entonces publica. Rust/Node/pnpm los vigila Renovate (renovate.json):
+# parche/menor con CI verde se fusiona solo, mayor espera revisión manual.
 
 ARG OPENCODE_VERSION=2.6.6
 ARG RUST_VERSION=1.100.1
