@@ -1,0 +1,19 @@
+# Dominios permitidos a través del proxy (regex extendidas, ancladas).
+# Todo lo que no esté aquí, denegado. Edita y reinicia el proxy:
+#   systemctl --user restart opencode-proxy
+#
+# Despensas oficiales de dependencias (puertas cerradas por Lorenzo):
+^index\.crates\.io$
+^static\.crates\.io$
+^registry\.npmjs\.org$
+#
+# Huecos configurables: descomenta y adapta a tu casa.
+# Gateway de modelos / llama-swap (si no va por la red interna):
+# ^gateway\.example\.com$
+# ZenNotes (si no va por la red interna):
+# ^zennotes\.example\.com$
+# RustXNG, la puerta de lectura (si no va por la red interna):
+# ^rustxng\.example\.com$
+# Repositorios git autorizados (solo HTTPS; SSH no pasa por este proxy):
+# ^github\.com$
+# ^gitea\.example\.com$

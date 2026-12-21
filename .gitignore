@@ -1,0 +1,9 @@
+# Configuración local y secretos: nunca al repo
+.env
+*.local
+filter.local.txt
+
+# Cachés y artefactos
+node_modules/
+target/
+.DS_Store

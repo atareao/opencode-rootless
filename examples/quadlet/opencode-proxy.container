@@ -1,0 +1,25 @@
+# Proxy de salida: patas en la red interna (hacia el agente) y en la red
+# por defecto de Podman (hacia internet). Es el único contenedor con
+# salida, y solo deja pasar los dominios de filter.txt.
+#
+# Antes de usarlo, construye la imagen en local:
+#   podman build -t localhost/opencode-egress-proxy -f proxy/Containerfile proxy/
+# y copia tu filter.txt a ~/.config/opencode-rootless/filter.txt
+[Unit]
+Description=Proxy de salida con lista blanca para opencode-rootless
+After=network-online.target
+
+[Container]
+Image=localhost/opencode-egress-proxy:latest
+ContainerName=opencode-proxy
+Network=opencode-internal.network
+Network=podman
+Volume=%h/.config/opencode-rootless/filter.txt:/etc/tinyproxy/filter.txt:ro,Z
+DropCapability=all
+NoNewPrivileges=true
+
+[Service]
+Restart=on-failure
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,6 @@
+# Red interna: sin salida a internet. El contenedor del agente solo vive
+# aquí; su única salida es el proxy. Los servicios de la casa que el
+# agente debe ver (llama-swap, ZenNotes, RustXNG) se unen también a esta
+# red y se alcanzan por nombre, sin pasar por el proxy.
+[Network]
+Internal=true

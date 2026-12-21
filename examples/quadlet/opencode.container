@@ -1,0 +1,44 @@
+# OpenCode en su habitación: red interna sin salida directa, proxy para
+# las despensas (crates.io, npm) y servicios de la casa por nombre en la
+# red interna. Ejemplo en modo servidor (serve) escuchando solo en
+# localhost; para la TUI interactiva usa `podman run -it` (ver README) o
+# `podman exec -it opencode opencode` sobre este contenedor.
+[Unit]
+Description=OpenCode rootless con puertas de red firmadas
+After=opencode-proxy.service
+Requires=opencode-proxy.service
+
+[Container]
+# latest + AutoUpdate: podman-auto-update.timer trae la imagen nueva
+# cuando el CI publica. Para fijar una versión (p. ej. un episodio de
+# Sereno), pon la etiqueta exacta, ghcr.io/atareao/opencode-rootless:2.6.6,
+# y quita AutoUpdate: esa imagen no se moverá.
+Image=ghcr.io/atareao/opencode-rootless:latest
+AutoUpdate=registry
+ContainerName=opencode
+Network=opencode-internal.network
+PublishPort=127.0.0.1:4096:4096
+# Solo la carpeta de trabajo y la configuración propia del contenedor.
+# Nada más del home entra.
+Volume=%h/trabajo:/workspace:Z
+Volume=opencode-config:/home/dev/.config/opencode:Z
+Volume=opencode-data:/home/dev/.local/share/opencode:Z
+UserNS=keep-id
+DropCapability=all
+NoNewPrivileges=true
+Exec=serve --hostname 0.0.0.0 --port 4096
+# Puertas: todo el tráfico HTTP(S) pasa por el proxy de lista blanca.
+# NO_PROXY: los servicios de la casa en la red interna van directos.
+# Adapta los nombres a los de tus contenedores.
+Environment=HTTP_PROXY=http://opencode-proxy:8888
+Environment=HTTPS_PROXY=http://opencode-proxy:8888
+Environment=http_proxy=http://opencode-proxy:8888
+Environment=https_proxy=http://opencode-proxy:8888
+Environment=NO_PROXY=localhost,127.0.0.1,llama-swap,zennotes,rustxng
+Environment=no_proxy=localhost,127.0.0.1,llama-swap,zennotes,rustxng
+
+[Service]
+Restart=on-failure
+
+[Install]
+WantedBy=default.target
