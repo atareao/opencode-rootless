@@ -14,7 +14,7 @@
 # entonces publica. Rust/Node/pnpm los vigila Renovate (renovate.json):
 # parche/menor con CI verde se fusiona solo, mayor espera revisión manual.
 
-ARG OPENCODE_VERSION=2.6.6
+ARG OPENCODE_VERSION=2.6.7
 ARG RUST_VERSION=1.100.1
 ARG NODE_VERSION=24.24.0
 ARG PNPM_VERSION=12.30.1
